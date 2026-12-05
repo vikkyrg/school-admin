@@ -1,24 +1,44 @@
 import React, { useEffect, useState } from 'react';
-import { Plus, Trash2, Loader2, X } from 'lucide-react';
+import { Plus, Trash2, Loader2, X, Edit2, Eye, EyeOff, UploadCloud, CheckCircle2, AlertCircle } from 'lucide-react';
 import api from '../services/api';
 import ConfirmDialog from '../components/ConfirmDialog';
-import ImageUploadField, { resolveImageUrl } from '../components/ImageUploadField';
+import { resolveImageUrl } from '../components/ImageUploadField';
+
+const CATEGORIES = ['Campus', 'Academics', 'Sports', 'Cultural', 'Events'];
+const ALLOWED_TYPES = ['image/jpeg', 'image/jpg', 'image/png', 'image/webp'];
+const MAX_FILE_SIZE = 10 * 1024 * 1024; // 10 MB
+
+const INITIAL_FORM = {
+  title: '',
+  description: '',
+  category: 'Campus',
+  isPublished: true,
+};
 
 export default function AdminGallery() {
   const [items, setItems] = useState([]);
-  const [categories, setCategories] = useState([]);
   const [loading, setLoading] = useState(true);
   const [modalOpen, setModalOpen] = useState(false);
-  const [form, setForm] = useState({ title: '', category: 'Campus', caption: '', image: { url: '', publicId: '' } });
+  const [editingItem, setEditingItem] = useState(null);
+  const [form, setForm] = useState(INITIAL_FORM);
+  const [selectedFiles, setSelectedFiles] = useState([]);
+  const [previews, setPreviews] = useState([]);
   const [saving, setSaving] = useState(false);
+  const [uploadProgress, setUploadProgress] = useState(0);
+  const [feedback, setFeedback] = useState({ type: '', message: '' });
+  const [formError, setFormError] = useState('');
   const [deleteId, setDeleteId] = useState(null);
 
   const fetchData = async () => {
     setLoading(true);
     try {
-      const [gRes, cRes] = await Promise.all([api.get('/gallery'), api.get('/gallery-categories')]);
+      const gRes = await api.get('/gallery?all=true&limit=100');
       if (gRes.data.success) setItems(gRes.data.data);
-      if (cRes.data.success) setCategories(cRes.data.data);
+    } catch (err) {
+      setFeedback({
+        type: 'error',
+        message: err.response?.data?.message || 'Failed to load gallery items.',
+      });
     } finally {
       setLoading(false);
     }
@@ -28,24 +48,158 @@ export default function AdminGallery() {
     fetchData();
   }, []);
 
+  useEffect(() => {
+    return () => {
+      previews.forEach((p) => URL.revokeObjectURL(p.url));
+    };
+  }, [previews]);
+
+  const openCreateModal = () => {
+    setEditingItem(null);
+    setForm(INITIAL_FORM);
+    setSelectedFiles([]);
+    setPreviews([]);
+    setFormError('');
+    setUploadProgress(0);
+    setModalOpen(true);
+  };
+
+  const openEditModal = (item) => {
+    setEditingItem(item);
+    setForm({
+      title: item.title || '',
+      description: item.description || '',
+      category: item.category || 'Campus',
+      isPublished: item.isPublished !== false,
+    });
+    setSelectedFiles([]);
+    setPreviews([]);
+    setFormError('');
+    setUploadProgress(0);
+    setModalOpen(true);
+  };
+
+  const handleFileChange = (e) => {
+    const files = Array.from(e.target.files || []);
+    setFormError('');
+
+    if (files.length === 0) return;
+
+    const validFiles = [];
+    for (const file of files) {
+      if (!ALLOWED_TYPES.includes(file.type)) {
+        setFormError(`"${file.name}" is not supported. Please select JPG, JPEG, PNG, or WEBP images.`);
+        return;
+      }
+      if (file.size > MAX_FILE_SIZE) {
+        setFormError(`"${file.name}" exceeds the 10 MB size limit.`);
+        return;
+      }
+      validFiles.push(file);
+    }
+
+    previews.forEach((p) => URL.revokeObjectURL(p.url));
+    const nextFiles = editingItem ? [validFiles[0]] : validFiles;
+    setSelectedFiles(nextFiles);
+    setPreviews(
+      nextFiles.map((file) => ({
+        name: file.name,
+        size: (file.size / 1024).toFixed(1),
+        url: URL.createObjectURL(file),
+      }))
+    );
+  };
+
   const handleSubmit = async (e) => {
     e.preventDefault();
-    if (!form.image?.url) return;
+    setFormError('');
+
+    if (!editingItem && selectedFiles.length === 0) {
+      setFormError('Please select at least one image to upload.');
+      return;
+    }
+
     setSaving(true);
+    setUploadProgress(0);
+
     try {
-      await api.post('/gallery', form);
+      const formData = new FormData();
+      formData.append('title', form.title.trim());
+      formData.append('description', form.description.trim());
+      formData.append('category', form.category);
+      formData.append('isPublished', String(form.isPublished));
+
+      if (editingItem) {
+        if (selectedFiles[0]) {
+          formData.append('image', selectedFiles[0]);
+        }
+        await api.put(`/gallery/${editingItem._id}`, formData, {
+          headers: { 'Content-Type': 'multipart/form-data' },
+          onUploadProgress: (evt) => {
+            if (evt.total) setUploadProgress(Math.round((evt.loaded * 100) / evt.total));
+          },
+        });
+        setFeedback({ type: 'success', message: 'Gallery item updated successfully.' });
+      } else {
+        selectedFiles.forEach((file) => formData.append('images', file));
+        await api.post('/gallery', formData, {
+          headers: { 'Content-Type': 'multipart/form-data' },
+          onUploadProgress: (evt) => {
+            if (evt.total) setUploadProgress(Math.round((evt.loaded * 100) / evt.total));
+          },
+        });
+        setFeedback({
+          type: 'success',
+          message: `${selectedFiles.length} photo${selectedFiles.length > 1 ? 's' : ''} uploaded to MongoDB successfully.`,
+        });
+      }
+
       setModalOpen(false);
-      setForm({ title: '', category: 'Campus', caption: '', image: { url: '', publicId: '' } });
+      setForm(INITIAL_FORM);
+      setSelectedFiles([]);
+      setPreviews([]);
       fetchData();
+    } catch (err) {
+      setFormError(err.response?.data?.message || 'Failed to save gallery photo.');
     } finally {
       setSaving(false);
     }
   };
 
+  const handleToggleStatus = async (item) => {
+    try {
+      const res = await api.patch(`/gallery/${item._id}/status`, {
+        isPublished: !item.isPublished,
+      });
+      if (res.data.success) {
+        setItems((prev) =>
+          prev.map((it) => (it._id === item._id ? { ...it, isPublished: !item.isPublished } : it))
+        );
+        setFeedback({
+          type: 'success',
+          message: `"${item.title}" ${!item.isPublished ? 'published' : 'unpublished'}.`,
+        });
+      }
+    } catch (err) {
+      setFeedback({
+        type: 'error',
+        message: err.response?.data?.message || 'Failed to update publish status.',
+      });
+    }
+  };
+
   const handleDelete = async () => {
-    await api.delete(`/gallery/${deleteId}`);
-    setDeleteId(null);
-    fetchData();
+    try {
+      await api.delete(`/gallery/${deleteId}`);
+      setDeleteId(null);
+      setFeedback({ type: 'success', message: 'Gallery photo deleted.' });
+      fetchData();
+    } catch (err) {
+      setFeedback({
+        type: 'error',
+        message: err.response?.data?.message || 'Failed to delete gallery photo.',
+      });
+    }
   };
 
   return (
@@ -53,37 +207,95 @@ export default function AdminGallery() {
       <div className="flex items-center justify-between">
         <div>
           <h1 className="text-2xl font-bold text-slate-900 font-sans">Gallery Management</h1>
-          <p className="text-sm text-slate-500">Upload and organize campus, academic, sports, and event photos.</p>
+          <p className="text-sm text-slate-500">Upload and organize campus, academic, sports, cultural, and event photos.</p>
         </div>
         <button
-          onClick={() => setModalOpen(true)}
+          onClick={openCreateModal}
           className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-[#234E78] text-white text-sm font-semibold hover:bg-[#17344E] cursor-pointer"
         >
           <Plus className="w-4 h-4" /> Upload Photo
         </button>
       </div>
 
+      {feedback.message && (
+        <div
+          className={`flex items-center justify-between px-4 py-3 rounded-lg text-sm border ${
+            feedback.type === 'error'
+              ? 'bg-red-50 text-red-700 border-red-200'
+              : 'bg-emerald-50 text-emerald-700 border-emerald-200'
+          }`}
+        >
+          <div className="flex items-center gap-2">
+            {feedback.type === 'error' ? (
+              <AlertCircle className="w-4 h-4 shrink-0" />
+            ) : (
+              <CheckCircle2 className="w-4 h-4 shrink-0" />
+            )}
+            <span>{feedback.message}</span>
+          </div>
+          <button onClick={() => setFeedback({ type: '', message: '' })} className="p-1">
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
+
       {loading ? (
         <div className="flex justify-center py-12"><Loader2 className="w-7 h-7 animate-spin text-[#234E78]" /></div>
+      ) : items.length === 0 ? (
+        <div className="bg-white rounded-xl border border-slate-200 p-12 text-center text-slate-500 text-sm">
+          No gallery photos yet. Click "Upload Photo" to add your first image.
+        </div>
       ) : (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
           {items.map((item) => (
             <div key={item._id} className="bg-white rounded-xl border border-slate-200 overflow-hidden shadow-xs flex flex-col">
               <div className="h-44 bg-slate-100 relative">
-                <img src={resolveImageUrl(item.image?.url)} alt={item.title} className="w-full h-full object-cover" />
+                <img
+                  src={`${resolveImageUrl(item.imageUrl || `/api/gallery/${item._id}/image`)}?t=${new Date(item.updatedAt).getTime()}`}
+                  alt={item.title}
+                  className="w-full h-full object-cover"
+                  loading="lazy"
+                />
                 <span className="absolute top-2.5 left-2.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-white/90 text-slate-800">
                   {item.category}
+                </span>
+                <span
+                  className={`absolute top-2.5 right-2.5 px-2.5 py-1 rounded-full text-xs font-semibold ${
+                    item.isPublished
+                      ? 'bg-emerald-100 text-emerald-800'
+                      : 'bg-amber-100 text-amber-800'
+                  }`}
+                >
+                  {item.isPublished ? 'Published' : 'Draft'}
                 </span>
               </div>
               <div className="p-4 flex-1 flex flex-col justify-between gap-3">
                 <div>
                   <h3 className="font-semibold text-slate-900 text-sm font-sans">{item.title}</h3>
-                  <p className="text-xs text-slate-500 mt-1 line-clamp-2">{item.caption}</p>
+                  <p className="text-xs text-slate-500 mt-1 line-clamp-2">{item.description}</p>
                 </div>
-                <div className="flex justify-end">
-                  <button onClick={() => setDeleteId(item._id)} className="inline-flex items-center gap-1 text-xs font-medium text-red-600 hover:text-red-700">
-                    <Trash2 className="w-3.5 h-3.5" /> Delete
+                <div className="flex items-center justify-between pt-2 border-t border-slate-100">
+                  <button
+                    onClick={() => handleToggleStatus(item)}
+                    className="inline-flex items-center gap-1 text-xs font-medium text-slate-600 hover:text-[#234E78] cursor-pointer"
+                  >
+                    {item.isPublished ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                    {item.isPublished ? 'Unpublish' : 'Publish'}
                   </button>
+                  <div className="flex items-center gap-3">
+                    <button
+                      onClick={() => openEditModal(item)}
+                      className="inline-flex items-center gap-1 text-xs font-medium text-[#234E78] hover:underline cursor-pointer"
+                    >
+                      <Edit2 className="w-3.5 h-3.5" /> Edit
+                    </button>
+                    <button
+                      onClick={() => setDeleteId(item._id)}
+                      className="inline-flex items-center gap-1 text-xs font-medium text-red-600 hover:text-red-700 cursor-pointer"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" /> Delete
+                    </button>
+                  </div>
                 </div>
               </div>
             </div>
@@ -93,23 +305,130 @@ export default function AdminGallery() {
 
       {modalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
-          <div className="bg-white rounded-xl max-w-lg w-full p-6 space-y-4">
+          <div className="bg-white rounded-xl max-w-lg w-full p-6 space-y-4 max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between">
-              <h2 className="text-lg font-bold font-sans">Add Gallery Photo</h2>
-              <button onClick={() => setModalOpen(false)}><X className="w-5 h-5 text-slate-400" /></button>
+              <h2 className="text-lg font-bold font-sans">
+                {editingItem ? 'Edit Gallery Photo' : 'Upload Gallery Photo(s)'}
+              </h2>
+              <button onClick={() => setModalOpen(false)} className="cursor-pointer">
+                <X className="w-5 h-5 text-slate-400" />
+              </button>
             </div>
+
+            {formError && (
+              <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-xs text-red-700">
+                {formError}
+              </div>
+            )}
+
             <form onSubmit={handleSubmit} className="space-y-4">
-              <input required placeholder="Photo Title" value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} className="w-full px-3.5 py-2 rounded-lg border border-slate-300 text-sm" />
-              <select value={form.category} onChange={(e) => setForm({ ...form, category: e.target.value })} className="w-full px-3.5 py-2 rounded-lg border border-slate-300 text-sm">
-                {(categories.length ? categories.map((c) => c.name) : ['Campus', 'Academics', 'Sports', 'Cultural', 'Events']).map((cat) => (
-                  <option key={cat} value={cat}>{cat}</option>
-                ))}
-              </select>
-              <textarea rows={2} placeholder="Caption" value={form.caption} onChange={(e) => setForm({ ...form, caption: e.target.value })} className="w-full px-3.5 py-2 rounded-lg border border-slate-300 text-sm" />
-              <ImageUploadField label="Photo" value={form.image} onChange={(img) => setForm({ ...form, image: img })} folder="stracey/gallery" />
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">Image Title *</label>
+                <input
+                  required
+                  placeholder="e.g., Annual Science Exhibition"
+                  value={form.title}
+                  onChange={(e) => setForm({ ...form, title: e.target.value })}
+                  className="w-full px-3.5 py-2 rounded-lg border border-slate-300 text-sm"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">Gallery Category *</label>
+                <select
+                  value={form.category}
+                  onChange={(e) => setForm({ ...form, category: e.target.value })}
+                  className="w-full px-3.5 py-2 rounded-lg border border-slate-300 text-sm"
+                >
+                  {CATEGORIES.map((cat) => (
+                    <option key={cat} value={cat}>{cat}</option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">Image Description</label>
+                <textarea
+                  rows={2}
+                  placeholder="Brief description of the photo..."
+                  value={form.description}
+                  onChange={(e) => setForm({ ...form, description: e.target.value })}
+                  className="w-full px-3.5 py-2 rounded-lg border border-slate-300 text-sm"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  {editingItem ? 'Replace Image (optional)' : 'Image File(s) * (JPG, PNG, WEBP up to 10MB)'}
+                </label>
+                <label className="flex flex-col items-center justify-center border-2 border-dashed border-slate-300 rounded-lg p-4 cursor-pointer hover:border-[#234E78] transition-colors bg-slate-50">
+                  <UploadCloud className="w-6 h-6 text-slate-400 mb-1" />
+                  <span className="text-xs text-slate-600 font-medium">
+                    {editingItem ? 'Click to choose a replacement image' : 'Click to select one or multiple images'}
+                  </span>
+                  <input
+                    type="file"
+                    accept="image/jpeg,image/jpg,image/png,image/webp"
+                    multiple={!editingItem}
+                    onChange={handleFileChange}
+                    className="hidden"
+                  />
+                </label>
+
+                {previews.length > 0 && (
+                  <div className="grid grid-cols-3 gap-2 mt-3">
+                    {previews.map((p, idx) => (
+                      <div key={idx} className="relative rounded-lg overflow-hidden border border-slate-200 aspect-square bg-slate-100">
+                        <img src={p.url} alt={p.name} className="w-full h-full object-cover" />
+                        <span className="absolute bottom-0 inset-x-0 bg-black/60 text-white text-[10px] px-1.5 py-0.5 truncate">
+                          {p.size} KB
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              <label className="flex items-center gap-2 text-sm text-slate-700 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={form.isPublished}
+                  onChange={(e) => setForm({ ...form, isPublished: e.target.checked })}
+                  className="rounded border-slate-300"
+                />
+                <span>Publish immediately on public website</span>
+              </label>
+
+              {saving && uploadProgress > 0 && (
+                <div className="space-y-1">
+                  <div className="flex justify-between text-xs text-slate-600">
+                    <span>Uploading...</span>
+                    <span>{uploadProgress}%</span>
+                  </div>
+                  <div className="w-full bg-slate-200 rounded-full h-1.5 overflow-hidden">
+                    <div
+                      className="bg-[#234E78] h-full transition-all duration-200"
+                      style={{ width: `${uploadProgress}%` }}
+                    />
+                  </div>
+                </div>
+              )}
+
               <div className="flex justify-end gap-3 pt-2">
-                <button type="button" onClick={() => setModalOpen(false)} className="px-4 py-2 rounded-lg bg-slate-100 text-sm font-medium">Cancel</button>
-                <button type="submit" disabled={saving || !form.image?.url} className="px-4 py-2 rounded-lg bg-[#234E78] text-white text-sm font-semibold disabled:opacity-60">{saving ? 'Saving...' : 'Save Photo'}</button>
+                <button
+                  type="button"
+                  onClick={() => setModalOpen(false)}
+                  className="px-4 py-2 rounded-lg bg-slate-100 text-sm font-medium cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={saving || (!editingItem && selectedFiles.length === 0)}
+                  className="px-4 py-2 rounded-lg bg-[#234E78] text-white text-sm font-semibold disabled:opacity-60 cursor-pointer"
+                >
+                  {saving ? 'Uploading...' : editingItem ? 'Save Changes' : 'Upload Photo'}
+                </button>
               </div>
             </form>
           </div>
