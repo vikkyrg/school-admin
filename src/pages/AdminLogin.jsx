@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { useNavigate, useLocation, Link } from 'react-router-dom';
-import { Lock, Mail, Eye, EyeOff, ShieldCheck, ArrowLeft } from 'lucide-react';
+import { Lock, Mail, Eye, EyeOff, ArrowLeft } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 
 export default function AdminLogin() {
@@ -35,9 +35,11 @@ export default function AdminLogin() {
     <div className="min-h-screen bg-slate-100 flex items-center justify-center p-4 font-sans">
       <div className="max-w-md w-full bg-white rounded-2xl shadow-xl border border-slate-200 overflow-hidden">
         <div className="bg-[#17344E] px-6 py-8 text-center text-white">
-          <div className="w-14 h-14 mx-auto mb-3 rounded-xl bg-[#C9A66B] text-[#17344E] flex items-center justify-center shadow-md">
-            <ShieldCheck className="w-8 h-8" />
-          </div>
+          <img
+            src="/logo.jpg"
+            alt="Stracey Logo"
+            className="w-16 h-16 mx-auto mb-3 rounded-xl object-cover shadow-md border-2 border-[#C9A66B]/40"
+          />
           <h1 className="text-2xl font-bold font-sans">Admin Portal</h1>
           <p className="text-sm text-slate-300 mt-1">Stracey Memorial Education Society</p>
         </div>
