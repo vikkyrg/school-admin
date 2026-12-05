@@ -11,14 +11,10 @@ export default defineConfig(({ mode, command }) => {
   let backendUrl;
 
   if (command === 'serve') {
-    if (!VITE_API_URL) {
-      throw new Error('VITE_API_URL must be set in admin/.env');
-    }
-
-    try {
+    if (VITE_API_URL && VITE_API_URL.startsWith('http')) {
       backendUrl = new URL(VITE_API_URL).origin;
-    } catch {
-      throw new Error('VITE_API_URL must be an absolute backend API URL in admin/.env');
+    } else {
+      backendUrl = 'http://localhost:5000';
     }
   }
 
