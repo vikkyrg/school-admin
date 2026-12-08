@@ -129,25 +129,23 @@ export default function AdminGallery() {
       formData.append('category', form.category);
       formData.append('isPublished', String(form.isPublished));
 
+      const uploadConfig = {
+        timeout: 120000, // 120s timeout for binary image uploads
+        headers: { 'Content-Type': undefined },
+        onUploadProgress: (evt) => {
+          if (evt.total) setUploadProgress(Math.round((evt.loaded * 100) / evt.total));
+        },
+      };
+
       if (editingItem) {
         if (selectedFiles[0]) {
           formData.append('image', selectedFiles[0]);
         }
-        await api.put(`/gallery/${editingItem._id}`, formData, {
-          headers: { 'Content-Type': 'multipart/form-data' },
-          onUploadProgress: (evt) => {
-            if (evt.total) setUploadProgress(Math.round((evt.loaded * 100) / evt.total));
-          },
-        });
+        await api.put(`/gallery/${editingItem._id}`, formData, uploadConfig);
         setFeedback({ type: 'success', message: 'Gallery item updated successfully.' });
       } else {
         selectedFiles.forEach((file) => formData.append('images', file));
-        await api.post('/gallery', formData, {
-          headers: { 'Content-Type': 'multipart/form-data' },
-          onUploadProgress: (evt) => {
-            if (evt.total) setUploadProgress(Math.round((evt.loaded * 100) / evt.total));
-          },
-        });
+        await api.post('/gallery', formData, uploadConfig);
         setFeedback({
           type: 'success',
           message: `${selectedFiles.length} photo${selectedFiles.length > 1 ? 's' : ''} uploaded to MongoDB successfully.`,
@@ -160,7 +158,13 @@ export default function AdminGallery() {
       setPreviews([]);
       fetchData();
     } catch (err) {
-      setFormError(err.response?.data?.message || 'Failed to save gallery photo.');
+      if (err.code === 'ECONNABORTED') {
+        setFormError('Upload timed out. Please check your connection and try again.');
+      } else if (!err.response) {
+        setFormError('Network error: Unable to reach the server.');
+      } else {
+        setFormError(err.response?.data?.message || 'Failed to save gallery photo.');
+      }
     } finally {
       setSaving(false);
     }
@@ -344,17 +348,6 @@ export default function AdminGallery() {
                     <option key={cat} value={cat}>{cat}</option>
                   ))}
                 </select>
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">Image Description</label>
-                <textarea
-                  rows={2}
-                  placeholder="Brief description of the photo..."
-                  value={form.description}
-                  onChange={(e) => setForm({ ...form, description: e.target.value })}
-                  className="w-full px-3.5 py-2 rounded-lg border border-slate-300 text-sm"
-                />
               </div>
 
               <div>
