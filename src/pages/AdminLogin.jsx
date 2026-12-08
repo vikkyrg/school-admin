@@ -95,16 +95,6 @@ export default function AdminLogin() {
           >
             {loading ? 'Signing in...' : 'Sign In to Dashboard'}
           </button>
-
-          <div className="pt-2 text-center">
-            <Link
-              to="/"
-              className="inline-flex items-center gap-1.5 text-sm text-slate-500 hover:text-[#234E78] font-medium"
-            >
-              <ArrowLeft className="w-4 h-4" />
-              <span>Back to Public Website</span>
-            </Link>
-          </div>
         </form>
       </div>
     </div>

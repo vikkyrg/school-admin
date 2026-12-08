@@ -28,7 +28,7 @@ import api from '../services/api';
 const topNavItems = [
   { to: '/admin/dashboard', label: 'Dashboard', icon: LayoutDashboard },
   { to: '/admin/gallery', label: 'Gallery', icon: Image },
-  { to: '/admin/staff', label: 'Staff Management', icon: Users },
+  { to: '/admin/staff', label: 'Staff', icon: Users },
   { to: '/admin/alumni', label: 'Alumni', icon: GraduationCap },
 ];
 
@@ -117,7 +117,6 @@ export default function AdminLayout() {
             />
             <div>
               <span className="font-bold text-sm tracking-wide block leading-tight">STRACEY ADMIN</span>
-              <span className="text-[11px] text-slate-300 block">CMS & Management</span>
             </div>
           </Link>
           <button
